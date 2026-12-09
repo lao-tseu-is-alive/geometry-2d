@@ -172,8 +172,8 @@ The architecture is designed for extensibility. To target a different output (Ca
 
 ```typescript
 import { Point, Line, Triangle, Circle, Polygon } from "@lao-tseu-is-alive/geom-2d-core";
-import { Feature, DrawingBoard, RenderDriver, RenderOptions, ComposeOptions  } from "@lao-tseu-is-alive/geom-2d-drawing";
-import type { Extent } from "@lao-tseu-is-alive/geom-2d-drawing";
+import { Feature, DrawingBoard } from "@lao-tseu-is-alive/geom-2d-drawing";
+import type { Extent, RenderDriver, RenderOptions, ComposeOptions } from "@lao-tseu-is-alive/geom-2d-core";
 
 class CanvasRenderDriver implements RenderDriver<void> {
   constructor(private ctx: CanvasRenderingContext2D) {}
@@ -249,6 +249,8 @@ bun run dev:ui
 ```bash
 bun test
 ```
+
+The build stages three installable ESM packages under `dist/geom-2d-{core,drawing,ui}`, each with TypeScript declarations. Run `bash scripts/test-packages.sh` after building to pack them and test them from an independent project.
 
 ### Example
 

@@ -1,5 +1,5 @@
-import type { GeometryDriver, Extent } from "../../geom-2d-core";
-import type { RenderDriver, ComposeOptions } from "../../geom-2d-core";
+import type { GeometryDriver, Extent } from "@lao-tseu-is-alive/geom-2d-core";
+import type { RenderDriver, ComposeOptions } from "@lao-tseu-is-alive/geom-2d-core";
 import type Feature from "./Feature.ts";
 
 /**

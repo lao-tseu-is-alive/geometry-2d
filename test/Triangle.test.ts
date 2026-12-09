@@ -45,6 +45,13 @@ describe("Triangle module", () => {
     });
   });
   describe("Triangle setters", () => {
+    test("rejects collinear replacements without changing the triangle", () => {
+      const triangle = new Triangle(new Point(0, 0), new Point(1, 0), new Point(0, 1));
+      expect(() => { triangle.pA = new Point(2, -1); }).toThrow(RangeError);
+      expect(() => { triangle.pB = new Point(0, 2); }).toThrow(RangeError);
+      expect(() => { triangle.pC = new Point(2, 0); }).toThrow(RangeError);
+      expect(triangle.area()).toBeCloseTo(0.5);
+    });
     test("pA setter should store a point", () => {
       const P2 = new Point(2, 4, "P2");
       T0.pA = P2;

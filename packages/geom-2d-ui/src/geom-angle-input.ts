@@ -1,10 +1,10 @@
 import { LitElement, html, svg, css, type PropertyValues } from "lit";
-import Angle, { type AngleType } from "../../geom-2d-core/src/Angle.ts";
+import { Angle, type AngleType } from "@lao-tseu-is-alive/geom-2d-core";
 
 /**
  * `<geom-angle-input>` — A premium Lit web component for interactive angle input.
  *
- * Offers two modes (degrees / radians), an interactive SVG cadran with mouse-driven
+   * Supports degrees, radians, and gradians, an interactive SVG cadran with pointer-driven
  * angle selection, and a classic numeric text input. Integrates with the `Angle` class
  * from `@lao-tseu-is-alive/geom-2d-core`.
  *
@@ -169,18 +169,20 @@ export class GeomAngleInput extends LitElement {
 
   private _setMode(newMode: AngleType): void {
     if (newMode === this.mode) return;
+    const angle = new Angle(this.value, this.mode);
+    let value: number;
     if (newMode === "radians") {
-      this.value = this._angle.toRadians();
+      value = angle.toRadians();
     } else if (newMode === "gradians") {
-      this.value = this._angle.toGradians();
+      value = angle.toGradians();
     } else {
-      this.value = this._angle.toDegrees();
+      value = angle.toDegrees();
     }
     if (this.integerOnly && newMode !== "radians") {
-      this.value = Math.round(this.value);
+      value = Math.round(value);
     }
     this.mode = newMode;
-    this._emitChange();
+    this._setValue(value);
   }
 
   private _toggleIntegerOnly(e: Event): void {
@@ -195,15 +197,12 @@ export class GeomAngleInput extends LitElement {
   /* ──────────────── Shared value setter ──────────────── */
 
   private _setValue(raw: number): void {
-    const a = new Angle(raw, this.mode);
-    this.value = a.angle;
-    this._emitChange();
-  }
-
-  private _emitChange(): void {
+    const angle = new Angle(raw, this.mode);
+    this.value = angle.angle;
+    this._angle = angle;
     this.dispatchEvent(
       new CustomEvent("angle-change", {
-        detail: { value: this.value, mode: this.mode, angle: this._angle },
+        detail: { value: this.value, mode: this.mode, angle },
         bubbles: true,
         composed: true,
       })

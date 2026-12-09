@@ -109,7 +109,9 @@ export default class Triangle implements GeometryDriver {
         `pA should be at different location from pC`,
       );
     }
-    this._pA = new Point(input.x, input.y, input.name);
+    const point = new Point(input.x, input.y, input.name);
+    Triangle.assertNonCollinear(point, this._pB, this._pC);
+    this._pA = point;
   }
 
   /**
@@ -136,7 +138,9 @@ export default class Triangle implements GeometryDriver {
         `pB should be at different location from pC`,
       );
     }
-    this._pB = new Point(input.x, input.y, input.name);
+    const point = new Point(input.x, input.y, input.name);
+    Triangle.assertNonCollinear(this._pA, point, this._pC);
+    this._pB = point;
   }
 
   /**
@@ -163,7 +167,9 @@ export default class Triangle implements GeometryDriver {
         `pC should be at different location from pB`,
       );
     }
-    this._pC = new Point(input.x, input.y, input.name);
+    const point = new Point(input.x, input.y, input.name);
+    Triangle.assertNonCollinear(this._pA, this._pB, point);
+    this._pC = point;
   }
 
   /**
@@ -248,6 +254,14 @@ export default class Triangle implements GeometryDriver {
     );
   }
 
+  private static assertNonCollinear(pA: Point, pB: Point, pC: Point): void {
+    if (Point.isCollinear(pA, pB, pC)) {
+      throw new RangeError(
+        `pA:'${pA.dump()}', pB:'${pB.dump()}' and pC:'${pC.dump()}' should not be collinear`,
+      );
+    }
+  }
+
   /**
    * Creates a triangle
    * @param {Point} pA first Point of the triangle
@@ -275,11 +289,7 @@ export default class Triangle implements GeometryDriver {
         `pB:'${pB.dump()}' should be at different location from pC:'${pC.dump()}'`,
       );
     }
-    if (Point.isCollinear(pA, pB, pC)) {
-      throw new RangeError(
-        `pA:'${pA.dump()}', pB:'${pB.dump()}' and pC:'${pC.dump()}' should not be collinear`,
-      );
-    }
+    Triangle.assertNonCollinear(pA, pB, pC);
     this._pA = pA.clone();
     this._pB = pB.clone(); // make a copy of the Point object
     this._pC = pC.clone(); // make a copy of the Point object

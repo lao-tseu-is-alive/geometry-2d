@@ -1,10 +1,10 @@
-import type { Point } from "../../geom-2d-core";
-import type { Line } from "../../geom-2d-core";
-import type { Circle } from "../../geom-2d-core";
-import type { Triangle } from "../../geom-2d-core";
-import type { Polygon } from "../../geom-2d-core";
-import type { Extent } from "../../geom-2d-core";
-import type { RenderDriver, RenderOptions, ComposeOptions } from "../../geom-2d-core";
+import type { Point } from "@lao-tseu-is-alive/geom-2d-core";
+import type { Line } from "@lao-tseu-is-alive/geom-2d-core";
+import type { Circle } from "@lao-tseu-is-alive/geom-2d-core";
+import type { Triangle } from "@lao-tseu-is-alive/geom-2d-core";
+import type { Polygon } from "@lao-tseu-is-alive/geom-2d-core";
+import type { Extent } from "@lao-tseu-is-alive/geom-2d-core";
+import type { RenderDriver, RenderOptions, ComposeOptions } from "@lao-tseu-is-alive/geom-2d-core";
 
 /**
  * Builds the common SVG attribute string from RenderOptions.

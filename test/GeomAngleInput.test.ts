@@ -2,6 +2,22 @@ import { describe, test, expect } from "bun:test";
 import { GeomAngleInput } from "../packages/geom-2d-ui/src/geom-angle-input.ts";
 
 describe('GeomAngleInput', () => {
+    test("angle-change reports the current angle before the next Lit update", () => {
+        const el = new GeomAngleInput();
+        const events: unknown[] = [];
+        el.addEventListener("angle-change", (event) => {
+            const { value, mode, angle } = (event as CustomEvent).detail;
+            events.push([value, mode, angle.angle, angle.type]);
+        });
+
+        (el as any)._onInputChange({ target: { value: "90" } });
+        (el as any)._setMode("radians");
+
+        expect(events).toEqual([
+            [90, "degrees", 90, "degrees"],
+            [Math.PI / 2, "radians", Math.PI / 2, "radians"],
+        ]);
+    });
     test('can be instantiated with default values', () => {
         const el = new GeomAngleInput();
         expect(el).toBeDefined();

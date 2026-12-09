@@ -1,5 +1,5 @@
-import type { GeometryDriver, Extent } from "../../geom-2d-core";
-import type { RenderDriver, RenderOptions } from "../../geom-2d-core";
+import type { GeometryDriver, Extent } from "@lao-tseu-is-alive/geom-2d-core";
+import type { RenderDriver, RenderOptions } from "@lao-tseu-is-alive/geom-2d-core";
 
 /**
  * Configuration options for a Feature's visual state.

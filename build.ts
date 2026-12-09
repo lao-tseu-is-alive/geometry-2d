@@ -1,4 +1,5 @@
 import { $ } from "bun";
+import { cp } from "node:fs/promises";
 import { version } from "./package.json";
 
 console.log(`🐰 🏗️  Building workspace packages v${version}...`);
@@ -42,5 +43,31 @@ console.log("🐰 ✅ Bundles successfully generated !");
 console.log("🐰 🎓 Generating Type Definitions...");
 // Generate type declarations using tsc
 await $`bun x tsc --project tsconfig.json --noEmit false --declaration --emitDeclarationOnly --outDir ${outputDir}/types`;
+
+const coreName = "@lao-tseu-is-alive/geom-2d-core";
+const packages = ["geom-2d-core", "geom-2d-drawing", "geom-2d-ui"];
+const core = await Bun.file("./packages/geom-2d-core/package.json").json();
+
+for (const name of packages) {
+  const manifest = await Bun.file(`./packages/${name}/package.json`).json();
+  const packageDir = `${outputDir}/${name}`;
+  const entry = `./${name}.esm.js`;
+  const types = "./types/index.d.ts";
+  if (manifest.peerDependencies?.[coreName] === "workspace:*") {
+    manifest.peerDependencies[coreName] = core.version;
+  }
+
+  await cp(`${outputDir}/types/packages/${name}/src`, `${packageDir}/types`, { recursive: true });
+  await cp("LICENSE", `${packageDir}/LICENSE`);
+  await Bun.write(`${packageDir}/package.json`, JSON.stringify({
+    ...manifest,
+    license: "GPL-3.0-only",
+    main: entry,
+    types,
+    exports: { ".": { types, default: entry } },
+    files: [`${name}.esm.js`, `${name}.esm.js.map`, "types",
+      ...(name === "geom-2d-core" ? [`${name}.umd.js`, `${name}.umd.js.map`] : [])],
+  }, null, 2) + "\n");
+}
 
 console.log("🐰 ✅ Build complete!");

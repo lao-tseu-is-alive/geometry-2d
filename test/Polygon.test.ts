@@ -171,13 +171,22 @@ describe("Polygon module", () => {
             expect(square.toString()).toContain("(0,0)");
         });
         test("toWKT should create a valid WKT string", () => {
-            expect(square.toWKT()).toBe("POLYGON((0 0,4 0,4 3,0 3))");
+            expect(square.toWKT()).toBe("POLYGON((0 0,4 0,4 3,0 3,0 0))");
         });
         test("toGeoJSON should create a valid GeoJSON string", () => {
-            const geo = square.toGeoJSON();
-            expect(geo).toContain('"type":"Polygon"');
-            expect(geo).toContain("[0,0]");
-            expect(geo).toContain("[4,3]");
+            expect(JSON.parse(square.toGeoJSON())).toEqual({
+                type: "Polygon",
+                coordinates: [[[0, 0], [4, 0], [4, 3], [0, 3], [0, 0]]],
+            });
+        });
+        test("exports an explicitly closed clockwise ring with a single closing vertex", () => {
+            const closed = Polygon.fromArray([[0, 0], [0, 3], [4, 3], [4, 0], [0, 0]]);
+            expect(closed.toWKT()).toBe("POLYGON((0 0,0 3,4 3,4 0,0 0))");
+            expect(JSON.parse(closed.toGeoJSON()).coordinates).toEqual(
+                [[[0, 0], [4, 0], [4, 3], [0, 3], [0, 0]]],
+            );
+            expect(closed.isSimple()).toBe(true);
+            expect(closed.perimeter()).toBe(14);
         });
     });
 
@@ -267,6 +276,11 @@ describe("Polygon module", () => {
         });
         test("isSimple should return true for simple polygon", () => {
             expect(square.isSimple()).toBe(true);
+        });
+        test("isSimple rejects backtracking and overlapping edges", () => {
+            expect(Polygon.fromArray([[0, 0], [3, 0], [1, 0], [2, 0]]).isSimple()).toBe(false);
+            expect(Polygon.fromArray([[0, 0], [4, 0], [4, 3], [3, 0], [1, 0], [0, 3]]).isSimple()).toBe(false);
+            expect(Polygon.fromArray([[0, 0], [2, 0], [4, 0], [4, 3], [0, 3]]).isSimple()).toBe(true);
         });
         test("isSimple should return false for self-intersecting polygon", () => {
             const bowtie = new Polygon([

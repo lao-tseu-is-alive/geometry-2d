@@ -81,9 +81,10 @@ export default class Polygon implements GeometryDriver {
      */
     get edges(): Line[] {
         const edges: Line[] = [];
-        for (let i = 0; i < this._points.length; i++) {
+        const count = this.ringVertexCount;
+        for (let i = 0; i < count; i++) {
             const start = this._points[i]!;
-            const end = this._points[(i + 1) % this._points.length]!;
+            const end = this._points[(i + 1) % count]!;
             edges.push(new Line(start, end));
         }
         return edges;
@@ -237,7 +238,7 @@ export default class Polygon implements GeometryDriver {
      * @returns {string}
      */
     toWKT(): string {
-        const coords = this._points
+        const coords = this.closedRing()
             .map(p => `${p.x} ${p.y}`)
             .join(",");
         return `POLYGON((${coords}))`;
@@ -258,10 +259,25 @@ export default class Polygon implements GeometryDriver {
      * @returns {string}
      */
     toGeoJSON(): string {
-        const coords = this._points
+        const coords = this.closedRing(true)
             .map(p => `[${p.x},${p.y}]`)
             .join(",");
         return `{"type":"Polygon","coordinates":[[${coords}]]}`;
+    }
+
+    private get ringVertexCount(): number {
+        const first = this._points[0]!;
+        const last = this._points[this._points.length - 1]!;
+        return first.x === last.x && first.y === last.y
+            ? this._points.length - 1
+            : this._points.length;
+    }
+
+    private closedRing(counterclockwise = false): Point[] {
+        const first = this._points[0]!;
+        const remaining = this._points.slice(1, this.ringVertexCount);
+        if (counterclockwise && this.signedArea() < 0) remaining.reverse();
+        return [first, ...remaining, first];
     }
 
     /**
@@ -436,13 +452,29 @@ export default class Polygon implements GeometryDriver {
      * @returns {boolean} true if the polygon is simple
      */
     isSimple(): boolean {
+        const count = this.ringVertexCount;
+        if (count < 3) return false;
+        for (let i = 0; i < count; i++) {
+            if (this._points[i]!.isSameLocation(this._points[(i + 1) % count]!)) {
+                return false;
+            }
+        }
+
         const edges = this.edges;
-        for (let i = 0; i < edges.length; i++) {
-            for (let j = i + 2; j < edges.length; j++) {
-                // Skip adjacent edges and the closing edge pair
-                if (i === 0 && j === edges.length - 1) continue;
-                const intersection = edges[i]!.getSegmentIntersectionWith(edges[j]!);
-                if (intersection !== null) {
+        for (let i = 0; i < count; i++) {
+            const edge = edges[i]!;
+            for (let j = i + 1; j < count; j++) {
+                const other = edges[j]!;
+                // Adjacent edges may meet only at their shared endpoint.
+                if (j === i + 1) {
+                    if (edge.isPointOnSegment(other.end) || other.isPointOnSegment(edge.start)) return false;
+                } else if (i === 0 && j === count - 1) {
+                    if (edge.isPointOnSegment(other.start) || other.isPointOnSegment(edge.end)) return false;
+                } else if (
+                    edge.getSegmentIntersectionWith(other) !== null ||
+                    edge.isPointOnSegment(other.start) || edge.isPointOnSegment(other.end) ||
+                    other.isPointOnSegment(edge.start) || other.isPointOnSegment(edge.end)
+                ) {
                     return false;
                 }
             }
