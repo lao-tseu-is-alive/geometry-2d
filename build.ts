@@ -1,6 +1,6 @@
 import { $ } from "bun";
 import { cp } from "node:fs/promises";
-import { version } from "./package.json";
+import { homepage, repository, version } from "./package.json";
 
 console.log(`🐰 🏗️  Building workspace packages v${version}...`);
 
@@ -59,8 +59,11 @@ for (const name of packages) {
 
   await cp(`${outputDir}/types/packages/${name}/src`, `${packageDir}/types`, { recursive: true });
   await cp("LICENSE", `${packageDir}/LICENSE`);
+  await cp(`packages/${name}/README.md`, `${packageDir}/README.md`);
   await Bun.write(`${packageDir}/package.json`, JSON.stringify({
     ...manifest,
+    homepage,
+    repository: { ...repository, url: `git+${repository.url}`, directory: `packages/${name}` },
     license: "GPL-3.0-only",
     main: entry,
     types,
