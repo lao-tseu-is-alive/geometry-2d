@@ -423,6 +423,12 @@ describe("Point module", () => {
     });
 
     describe("Point.distanceSquaredTo()", () => {
+        test("agrees with squared distance for nearby distinct points", () => {
+            const start = new Point(0, 0);
+            const end = new Point(1e-5, 0);
+            expect(start.distanceSquaredTo(end)).toBe(start.distanceTo(end) ** 2);
+            expect(start.distanceSquaredTo(end)).toBeGreaterThan(0);
+        });
         const P1 = new Point(1.0, 1.0, "P1");
         const P2 = new Point(4.0, 5.0, "P2");
         test("should return the squared distance between two points", () => {

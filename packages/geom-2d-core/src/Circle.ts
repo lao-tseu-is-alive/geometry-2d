@@ -8,8 +8,19 @@ import Point, {
 import type {GeometryDriver, Extent} from "./Driver.ts";
 import type {RenderDriver, RenderOptions} from "./RenderDriver.ts";
 import Converters from "./Converters.ts";
-import {EPSILON, Guard, roundNumber} from "./Geometry.ts";
+import {DISTANCE_TOLERANCE, EPSILON, Guard, assertDistanceTolerance, roundNumber, type PointLocation} from "./Geometry.ts";
 import type Angle from "./Angle.ts";
+import {assertIsLine, type default as Line} from "./Line.ts";
+
+export type CircleLineIntersection =
+    | {kind: "none"}
+    | {kind: "point"; point: Point}
+    | {kind: "two-points"; points: [Point, Point]};
+
+export type CircleIntersection = CircleLineIntersection | {kind: "coincident"};
+
+// Allow accumulated rounding from the default eight decimal places in toWKT().
+const DEFAULT_WKT_TOLERANCE = 2e-8;
 
 export interface CircleInterface {
     center: iPoint;
@@ -49,12 +60,10 @@ export default class Circle implements GeometryDriver {
     }
 
     set radius(input: number) {
-        let value = input;
-        if (value > 0) {
-            this._radius = value;
-        } else {
-            throw new RangeError("radius should be a positive number");
+        if (!Number.isFinite(input) || input <= 0) {
+            throw new RangeError("radius should be a finite positive number");
         }
+        this._radius = input;
     }
 
     get name(): string {
@@ -262,13 +271,15 @@ export default class Circle implements GeometryDriver {
      *   - 3-point: CIRCULARSTRING(p0, p180, p0)
      *
      * @param wkt WKT string, e.g. "CIRCULARSTRING(1 0, 0 1, -1 0, 0 -1, 1 0)"
+     * @param tolerance Maximum radial deviation in coordinate units, plus floating-point roundoff.
      * @returns {Circle} new Circle instance
      * @throws {TypeError|RangeError} if parsing fails or geometry is invalid
      */
-    static fromWKT(wkt: unknown): Circle {
+    static fromWKT(wkt: unknown, tolerance = DEFAULT_WKT_TOLERANCE): Circle {
         if (typeof wkt !== "string" || wkt.trim() === "") {
             throw new TypeError("fromWKT requires a valid WKT string");
         }
+        assertDistanceTolerance(tolerance);
 
         const trimmed = wkt.trim();
 
@@ -334,14 +345,27 @@ export default class Circle implements GeometryDriver {
             throw new RangeError("fromWKT: cannot determine opposite point");
         }
 
-        return Circle.fromDiameter(first, opposite);
+        const circle = Circle.fromDiameter(first, opposite);
+        const center = circle._center;
+        const radius = circle._radius;
+        for (const point of points) {
+            const distance = Math.hypot(point.x - center.x, point.y - center.y);
+            // At large offsets, coordinates may already be rounded to a coarser grid.
+            const roundoff = 2 * Number.EPSILON * Math.max(
+                Math.abs(point.x), Math.abs(point.y), Math.abs(center.x), Math.abs(center.y), radius,
+            );
+            if (Math.abs(distance - radius) > tolerance + roundoff) {
+                throw new RangeError("fromWKT: points do not lie on a single circle");
+            }
+        }
+        return circle;
     }
 
     /**
      * Creates a Circle from an EWKT string (with optional SRID).
-     * Reuses fromWKT() after stripping the SRID prefix.
+     * Reuses fromWKT() and its radial tolerance after stripping the SRID prefix.
      */
-    static fromEWKT(ewkt: unknown): Circle {
+    static fromEWKT(ewkt: unknown, tolerance = DEFAULT_WKT_TOLERANCE): Circle {
         if (typeof ewkt  !== "string" || ewkt.trim() === "") {
             throw new TypeError("fromEWKT requires a valid EWKT string");
         }
@@ -354,7 +378,7 @@ export default class Circle implements GeometryDriver {
             geomPart = geomPart.slice(sridMatch[0].length).trim();
         }
 
-        return Circle.fromWKT(geomPart);
+        return Circle.fromWKT(geomPart, tolerance);
     }
 
     /**
@@ -381,7 +405,7 @@ export default class Circle implements GeometryDriver {
 
     toObject(): CircleInterface {
         return {
-            center: JSON.parse(this.center.toJSON()),
+            center: this._center.toObject(),
             radius: this.radius,
             ...(this.name !== undefined ? {name: this.name} : {}),
         };
@@ -480,6 +504,18 @@ export default class Circle implements GeometryDriver {
         return distanceSq <= Math.pow(this._radius, 2);
     }
 
+    /** Classifies a point using its radial distance from the circumference. */
+    locatePoint(point: Readonly<iPoint>, tolerance = DISTANCE_TOLERANCE): PointLocation {
+        assertIsIPoint(point, "Circle locatePoint point");
+        assertDistanceTolerance(tolerance);
+        if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) {
+            throw new RangeError("Expected coordinates to be finite numbers");
+        }
+        const radialOffset = Math.hypot(point.x - this._center.x, point.y - this._center.y) - this._radius;
+        if (Math.abs(radialOffset) <= tolerance) return "boundary";
+        return radialOffset < 0 ? "inside" : "outside";
+    }
+
     /**
      * Calculates the Euclidean distance to an other.
      * Note: Using distance squared is computationally cheaper (avoiding Math.sqrt).
@@ -499,6 +535,83 @@ export default class Circle implements GeometryDriver {
         const distanceSq = this.distanceToPointSq(other._center);
         const radiusSum = this._radius + other._radius;
         return distanceSq <= Math.pow(radiusSum, 2);
+    }
+
+    /** Intersects the circumference with the infinite line through the segment's endpoints. */
+    intersectLine(line: Line, tolerance = DISTANCE_TOLERANCE): CircleLineIntersection {
+        return this.intersectLinear(line, false, tolerance);
+    }
+
+    /**
+     * Intersects the circumference with the finite segment. Endpoints are included
+     * within the distance tolerance. Points are ordered from start towards end.
+     */
+    intersectSegment(line: Line, tolerance = DISTANCE_TOLERANCE): CircleLineIntersection {
+        return this.intersectLinear(line, true, tolerance);
+    }
+
+    private intersectLinear(line: Line, bounded: boolean, tolerance: number): CircleLineIntersection {
+        assertIsLine(line, "Circle line intersection");
+        assertDistanceTolerance(tolerance);
+
+        const offset = this._center.subtract(line.start);
+        const direction = line.normalizedDirection;
+        const perpendicular = Math.abs(offset.cross(direction));
+        const radius = this._radius;
+        if (perpendicular - radius > tolerance) return {kind: "none"};
+
+        const along = offset.dot(direction);
+        const length = line.length;
+        const halfChord = radius - perpendicular <= tolerance
+            ? 0
+            : radius * Math.sqrt(((radius - perpendicular) / radius) * (1 + perpendicular / radius));
+        const candidates = halfChord === 0 ? [along] : [along - halfChord, along + halfChord];
+        const points = candidates
+            .filter(distance => !bounded || (distance >= -tolerance && distance <= length + tolerance))
+            .map(distance => line.getPointAt(distance / length));
+
+        if (points.length === 0) return {kind: "none"};
+        if (points.length === 1) return {kind: "point", point: points[0]!};
+        return {kind: "two-points", points: [points[0]!, points[1]!]};
+    }
+
+    /**
+     * Classifies the intersection of two circumferences. Circles are coincident
+     * when their centers and radii agree within the distance tolerance.
+     */
+    intersectCircle(other: Circle, tolerance = DISTANCE_TOLERANCE): CircleIntersection {
+        assertIsCircle(other, "Circle intersectCircle other");
+        assertDistanceTolerance(tolerance);
+
+        const offset = other._center.subtract(this._center);
+        const distance = offset.norm();
+        const radius = this._radius;
+        const otherRadius = other._radius;
+        const difference = Math.abs(radius - otherRadius);
+        if (distance <= tolerance && difference <= tolerance) return {kind: "coincident"};
+        if (distance === 0 || distance - (radius + otherRadius) > tolerance ||
+            difference - distance > tolerance) return {kind: "none"};
+
+        const ux = offset.x / distance;
+        const uy = offset.y / distance;
+        const externalTangent = Math.abs(distance - (radius + otherRadius)) <= tolerance;
+        const internalTangent = Math.abs(distance - difference) <= tolerance;
+        if (externalTangent || internalTangent) {
+            const along = !externalTangent && radius < otherRadius ? -radius : radius;
+            return {kind: "point", point: new Point(this._center.x + along * ux, this._center.y + along * uy)};
+        }
+
+        // Project the common chord onto the axis through the two centers.
+        const along = distance / 2 + ((radius - otherRadius) / distance) * (radius / 2 + otherRadius / 2);
+        const ratio = Math.min(1, Math.abs(along) / radius);
+        const halfChord = radius * Math.sqrt((1 - ratio) * (1 + ratio));
+        const x = this._center.x + along * ux;
+        const y = this._center.y + along * uy;
+        if (halfChord === 0) return {kind: "point", point: new Point(x, y)};
+        return {kind: "two-points", points: [
+            new Point(x - halfChord * uy, y + halfChord * ux),
+            new Point(x + halfChord * uy, y - halfChord * ux),
+        ]};
     }
 
     // ──────────────────────────────────────────────────────────────────────────────

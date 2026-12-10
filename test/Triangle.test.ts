@@ -1,6 +1,5 @@
 import {describe, test, expect} from "bun:test";
-import { Point } from "../packages/geom-2d-core";
-import { Triangle, type coordinatesTriangleArray  } from "../packages/geom-2d-core";
+import { Angle, Point, Triangle, type coordinatesTriangleArray } from "../packages/geom-2d-core";
 
 describe("Triangle module", () => {
   const PO = new Point(0, 0, "PO");
@@ -12,6 +11,81 @@ describe("Triangle module", () => {
   const point2 = new Point(1, -Math.sqrt(3) / 3);
   const point3 = new Point(0, (2 * Math.sqrt(3)) / 3);
   const triangleEquilateral = new Triangle(point1, point2, point3);
+
+  describe("Geometric factories", () => {
+    test("fromSides preserves the opposite-side convention", () => {
+      const triangle = Triangle.fromSides(5, 4, 3, "right");
+      expect(triangle.pA.toArray()).toEqual([0, 0]);
+      expect(triangle.pB.toArray()).toEqual([3, 0]);
+      expect(triangle.pC.toArray()).toEqual([0, 4]);
+      expect([triangle.a, triangle.b, triangle.c]).toEqual([5, 4, 3]);
+      expect(triangle.name).toBe("right");
+      expect(() => Triangle.fromSides(1, 2, 3)).toThrow(RangeError);
+      expect(() => Triangle.fromSides(Infinity, 2, 3)).toThrow(TypeError);
+    });
+
+    test("fromBaseAndAngles accepts mixed units and rejects impossible angles", () => {
+      const triangle = Triangle.fromBaseAndAngles(4, Angle.fromDegrees(45), Angle.fromGradians(50));
+      expect(triangle.pC.x).toBeCloseTo(2);
+      expect(triangle.pC.y).toBeCloseTo(2);
+      expect(triangle.aA.toDegrees()).toBeCloseTo(45);
+      expect(triangle.aB.toDegrees()).toBeCloseTo(45);
+      expect(() => Triangle.fromBaseAndAngles(4, Angle.fromDegrees(90), Angle.fromDegrees(90))).toThrow(RangeError);
+      expect(() => Triangle.fromBaseAndAngles(0, Angle.fromDegrees(45), Angle.fromDegrees(45))).toThrow(RangeError);
+    });
+
+    test("fromBaseAndHeight places the apex on either side of the directed base", () => {
+      const a = new Point(2, 1);
+      const b = new Point(2, 5);
+      const left = Triangle.fromBaseAndHeight(a, b, 3);
+      const right = Triangle.fromBaseAndHeight(a, b, 3, false);
+      expect(left.pC.toArray()).toEqual([-1, 3]);
+      expect(right.pC.toArray()).toEqual([5, 3]);
+      expect(left.area()).toBe(6);
+      expect(right.area()).toBe(6);
+      expect(() => Triangle.fromBaseAndHeight(a, b, 0)).toThrow(RangeError);
+      expect(() => Triangle.fromBaseAndHeight(a, a, 3)).toThrow(RangeError);
+    });
+
+    test("fromTwoPointsAndSide constructs an isosceles triangle and rejects a short side", () => {
+      const a = new Point(0, 0);
+      const b = new Point(6, 0);
+      const triangle = Triangle.fromTwoPointsAndSide(a, b, 5, false);
+      expect(triangle.pC.toArray()).toEqual([3, -4]);
+      expect([triangle.a, triangle.b, triangle.c]).toEqual([5, 5, 6]);
+      expect(() => Triangle.fromTwoPointsAndSide(a, b, 2)).toThrow(RangeError);
+    });
+  });
+
+  describe("Spatial queries", () => {
+    test("centroid is translation invariant relative to the vertices", () => {
+      const offset = new Point(1e9, -1e9);
+      const translated = new Triangle(
+        offset,
+        offset.add(new Point(6, 0)),
+        offset.add(new Point(0, 9)),
+      );
+      expect(translated.centroid().toArray()).toEqual([1e9 + 2, -1e9 + 3]);
+      expect(translated.locatePoint(translated.centroid())).toBe("inside");
+    });
+
+    test("locatePoint handles both windings, vertices and tolerance from either side", () => {
+      const a = new Point(0, 0);
+      const b = new Point(4, 0);
+      const c = new Point(0, 4);
+      for (const triangle of [new Triangle(a, b, c), new Triangle(a, c, b)]) {
+        expect(triangle.locatePoint({x: 1, y: 1})).toBe("inside");
+        expect(triangle.locatePoint({x: 2, y: 2}, 0)).toBe("boundary");
+        expect(triangle.locatePoint(a, 0)).toBe("boundary");
+        expect(triangle.locatePoint({x: 2, y: 0.01}, 0.02)).toBe("boundary");
+        expect(triangle.locatePoint({x: 2, y: -0.01}, 0.02)).toBe("boundary");
+        expect(triangle.containsPoint({x: 2, y: -0.01}, 0.02)).toBe(true);
+        expect(triangle.containsPoint({x: 2, y: -0.01}, 0)).toBe(false);
+        expect(triangle.locatePoint({x: 3, y: 3})).toBe("outside");
+        expect(() => triangle.locatePoint(a, -1)).toThrow(RangeError);
+      }
+    });
+  });
   describe("Triangle constructor", () => {
     test("constructor with parameters should store points", () => {
       expect(T0.pA.isEqual(PO)).toBe(true);

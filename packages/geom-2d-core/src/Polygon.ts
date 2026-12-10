@@ -1,10 +1,10 @@
-import Point, {assertIsPoint, assertIsIPoint, type coordinate2dArray, type iPoint, type ReadonlyPoint} from "./Point.ts";
+import Point, {assertIsPoint, assertIsIPoint, closestPointOnSegment, type coordinate2dArray, type iPoint, type ReadonlyPoint} from "./Point.ts";
 import Converters from "./Converters.ts";
 import Angle from "./Angle.ts";
 import Line from "./Line.ts";
 import type {GeometryDriver, Extent} from "./Driver.ts";
 import type {RenderDriver, RenderOptions} from "./RenderDriver.ts";
-import {EPSILON, Guard} from "./Geometry.ts";
+import {ANGULAR_TOLERANCE, DISTANCE_TOLERANCE, Guard, assertDistanceTolerance, type PointLocation} from "./Geometry.ts";
 
 /**
  * PolygonInterface is an interface for a Polygon object
@@ -29,6 +29,40 @@ export type coordinatesPolygonArray = coordinate2dArray[];
 
 export function assertIsPolygon(val: any, msg: string = ""): asserts val is Polygon {
     Guard.throwIf(!(val instanceof Polygon), `${msg} expected a Polygon instance.`);
+}
+
+/** Classifies a point against a ring using its first `count` vertices. */
+export function locatePointInRing(
+    point: Readonly<iPoint>,
+    vertices: ReadonlyArray<Readonly<iPoint>>,
+    tolerance: number,
+    count = vertices.length,
+): PointLocation {
+    assertIsIPoint(point, "locatePoint point");
+    assertDistanceTolerance(tolerance);
+    if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) {
+        throw new RangeError("Expected coordinates to be finite numbers");
+    }
+    let inside = false;
+    for (let i = 0; i < count; i++) {
+        const start = vertices[i]!;
+        const end = vertices[(i + 1) % count]!;
+        const dx = end.x - start.x;
+        const dy = end.y - start.y;
+        // Check exact collinearity before projecting, which can round a boundary point.
+        if (dx * (point.y - start.y) === dy * (point.x - start.x) &&
+            point.x >= Math.min(start.x, end.x) && point.x <= Math.max(start.x, end.x) &&
+            point.y >= Math.min(start.y, end.y) && point.y <= Math.max(start.y, end.y)) return "boundary";
+
+        const nearest = closestPointOnSegment(point, start, end);
+        if (Math.hypot(nearest.x - point.x, nearest.y - point.y) <= tolerance) return "boundary";
+
+        if ((start.y > point.y) !== (end.y > point.y)) {
+            const t = (point.y - start.y) / dy;
+            if (point.x - start.x < t * dx) inside = !inside;
+        }
+    }
+    return inside ? "inside" : "outside";
 }
 
 /**
@@ -220,16 +254,17 @@ export default class Polygon implements GeometryDriver {
         }
     }
 
-    /**
-     * toJSON returns a string representing the polygon properties in json format
-     * @returns {string} a string representing the polygon
-     */
+    /** Returns a plain object suitable for JSON.stringify(). */
+    toObject(): PolygonInterface {
+      return {
+        points: this._points.map(point => point.toObject()),
+        ...(this.name.length > 0 ? {name: this.name} : {}),
+      };
+    }
+
+    /** Returns JSON text accepted by Polygon.fromJSON(). */
     toJSON(): string {
-        const pointsJson = this._points.map(p => p.toJSON()).join(",");
-        if (this.name.length > 0) {
-            return `{"points":[${pointsJson}],"name":"${this.name}"}`;
-        }
-        return `{"points":[${pointsJson}]}`;
+      return JSON.stringify(this.toObject());
     }
 
     /**
@@ -347,16 +382,20 @@ export default class Polygon implements GeometryDriver {
     // ──────────────────────────────────────────────────────────────────────────────
 
     /**
-     * area returns the signed area of the polygon using the shoelace formula
+     * signedArea returns the signed area of the polygon using the shoelace formula
      * Positive for counter-clockwise polygons, negative for clockwise.
      * @returns {number} the signed area of the polygon
      */
     signedArea(): number {
+        const origin = this._points[0]!;
+        const count = this.ringVertexCount;
         let area = 0;
-        for (let i = 0; i < this._points.length; i++) {
+        // Use the first vertex as the origin to limit cancellation at large offsets.
+        for (let i = 1; i + 1 < count; i++) {
             const current = this._points[i]!;
-            const next = this._points[(i + 1) % this._points.length]!;
-            area += current.x * next.y - next.x * current.y;
+            const next = this._points[i + 1]!;
+            area += (current.x - origin.x) * (next.y - origin.y)
+                - (current.y - origin.y) * (next.x - origin.x);
         }
         return area / 2;
     }
@@ -378,23 +417,34 @@ export default class Polygon implements GeometryDriver {
     }
 
     /**
-     * centroid returns the geometric center (centroid) of the polygon
-     * @returns {Point} the centroid of the polygon
+     * Returns the area centroid, calculated in coordinates relative to the first vertex.
+     * @throws RangeError if the signed area is zero.
      */
     centroid(): Point {
-        let cx = 0;
-        let cy = 0;
-        let a = 0;
-        for (let i = 0; i < this._points.length; i++) {
+        const origin = this._points[0]!;
+        const count = this.ringVertexCount;
+        let xMoment = 0;
+        let yMoment = 0;
+        let twiceArea = 0;
+        for (let i = 1; i + 1 < count; i++) {
             const current = this._points[i]!;
-            const next = this._points[(i + 1) % this._points.length]!;
-            const cross = current.x * next.y - next.x * current.y;
-            cx += (current.x + next.x) * cross;
-            cy += (current.y + next.y) * cross;
-            a += cross;
+            const next = this._points[i + 1]!;
+            const x1 = current.x - origin.x;
+            const y1 = current.y - origin.y;
+            const x2 = next.x - origin.x;
+            const y2 = next.y - origin.y;
+            const cross = x1 * y2 - x2 * y1;
+            xMoment += (x1 + x2) * cross;
+            yMoment += (y1 + y2) * cross;
+            twiceArea += cross;
         }
-        const factor = 1 / (3 * a);
-        return new Point(cx * factor, cy * factor);
+        if (twiceArea === 0) {
+            throw new RangeError("Cannot compute the centroid of a polygon with zero signed area");
+        }
+        return new Point(
+            origin.x + xMoment / (3 * twiceArea),
+            origin.y + yMoment / (3 * twiceArea),
+        );
     }
 
     /**
@@ -403,25 +453,12 @@ export default class Polygon implements GeometryDriver {
      * @returns {boolean} true if the point is inside or on the edge of the polygon
      */
     containsPoint(point: Readonly<iPoint>): boolean {
-        assertIsIPoint(point, "Polygon containsPoint");
-        let inside = false;
-        for (let i = 0, j = this._points.length - 1; i < this._points.length; j = i++) {
-            const xi = this._points[i]!.x;
-            const yi = this._points[i]!.y;
-            const xj = this._points[j]!.x;
-            const yj = this._points[j]!.y;
+        return this.locatePoint(point) !== "outside";
+    }
 
-            const intersect =
-                yi > point.y !== yj > point.y &&
-                point.x < ((xj - xi) * (point.y - yi)) / (yj - yi) + xi;
-
-            if (intersect) inside = !inside;
-        }
-        // Also check if point is exactly on an edge
-        if (!inside) {
-            return this.edges.some(edge => edge.isPointOnSegment(point));
-        }
-        return inside;
+    /** Classifies a point using even–odd ray casting and distance to the boundary. */
+    locatePoint(point: Readonly<iPoint>, tolerance = DISTANCE_TOLERANCE): PointLocation {
+        return locatePointInRing(point, this._points, tolerance, this.ringVertexCount);
     }
 
     /**
@@ -429,14 +466,17 @@ export default class Polygon implements GeometryDriver {
      * @returns {boolean} true if the polygon is convex
      */
     isConvex(): boolean {
-        if (this._points.length < 4) return true; // Triangles are always convex
+        const count = this.ringVertexCount;
+        if (count < 4) return true;
         let sign: number | undefined = undefined;
-        for (let i = 0; i < this._points.length; i++) {
+        for (let i = 0; i < count; i++) {
             const p1 = this._points[i]!;
-            const p2 = this._points[(i + 1) % this._points.length]!;
-            const p3 = this._points[(i + 2) % this._points.length]!;
-            const cross = Point.determinant(p1, p2, p3);
-            if (Math.abs(cross) <= EPSILON) continue; // Collinear points don't change convexity
+            const p2 = this._points[(i + 1) % count]!;
+            const p3 = this._points[(i + 2) % count]!;
+            const incoming = p2.subtract(p1).normalize();
+            const outgoing = p3.subtract(p2).normalize();
+            const cross = incoming.cross(outgoing);
+            if (Math.abs(cross) <= ANGULAR_TOLERANCE) continue;
             const currentSign = Math.sign(cross);
             if (sign === undefined) {
                 sign = currentSign;
@@ -464,17 +504,9 @@ export default class Polygon implements GeometryDriver {
         for (let i = 0; i < count; i++) {
             const edge = edges[i]!;
             for (let j = i + 1; j < count; j++) {
-                const other = edges[j]!;
-                // Adjacent edges may meet only at their shared endpoint.
-                if (j === i + 1) {
-                    if (edge.isPointOnSegment(other.end) || other.isPointOnSegment(edge.start)) return false;
-                } else if (i === 0 && j === count - 1) {
-                    if (edge.isPointOnSegment(other.start) || other.isPointOnSegment(edge.end)) return false;
-                } else if (
-                    edge.getSegmentIntersectionWith(other) !== null ||
-                    edge.isPointOnSegment(other.start) || edge.isPointOnSegment(other.end) ||
-                    other.isPointOnSegment(edge.start) || other.isPointOnSegment(edge.end)
-                ) {
+                const intersection = edge.intersectSegment(edges[j]!);
+                const adjacent = j === i + 1 || (i === 0 && j === count - 1);
+                if (intersection.kind === "overlap" || (!adjacent && intersection.kind === "point")) {
                     return false;
                 }
             }
@@ -484,11 +516,11 @@ export default class Polygon implements GeometryDriver {
 
     /**
      * orientation returns the orientation of the polygon
-     * @returns {1 | -1 | 0} 1 for counter-clockwise, -1 for clockwise, 0 for degenerate
+     * @returns {1 | -1 | 0} 1 for positive signed area, -1 for negative, 0 for zero
      */
     orientation(): 1 | -1 | 0 {
         const area = this.signedArea();
-        if (Math.abs(area) <= EPSILON) return 0;
+        if (area === 0) return 0;
         return area > 0 ? 1 : -1;
     }
 

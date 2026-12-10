@@ -1,6 +1,17 @@
 export const PRECISION = 9;
 export const EPSILON = Number(`1e-${PRECISION}`); // 1e-9 or 0.000000001
+/** Default absolute tolerance in coordinate units for intersections and boundary classification. */
+export const DISTANCE_TOLERANCE = EPSILON;
+export type PointLocation = "inside" | "boundary" | "outside";
+/** Dimensionless threshold for the sine or cosine of an angle. */
+export const ANGULAR_TOLERANCE = EPSILON;
 export const DIGITIZE_PRECISION = 2; // cm is enough for screen digitizing
+
+export function assertDistanceTolerance(tolerance: number): void {
+  if (!Number.isFinite(tolerance) || tolerance < 0) {
+    throw new RangeError("Distance tolerance must be finite and non-negative");
+  }
+}
 
 /**
  * Rounds number to a given decimal precision

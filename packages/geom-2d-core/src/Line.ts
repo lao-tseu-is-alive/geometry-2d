@@ -1,6 +1,7 @@
 import Point, {
     assertIsIPoint,
     assertIsPoint,
+    closestPointOnSegment,
     type coordinate2dArray,
     type iPoint,
     type ReadonlyPoint
@@ -9,7 +10,7 @@ import Converters from "./Converters.ts";
 import Angle from "./Angle.ts";
 import type {GeometryDriver, Extent} from "./Driver.ts";
 import type {RenderDriver, RenderOptions} from "./RenderDriver.ts";
-import {EPSILON, Guard, isNumeric} from "./Geometry.ts";
+import {ANGULAR_TOLERANCE, DISTANCE_TOLERANCE, EPSILON, Guard, assertDistanceTolerance, isNumeric} from "./Geometry.ts";
 
 export interface LineInterface {
     start: iPoint;
@@ -19,6 +20,11 @@ export interface LineInterface {
 }
 
 export type coordinatesLineArray = [coordinate2dArray, coordinate2dArray];
+
+export type SegmentIntersection =
+    | {kind: "none"}
+    | {kind: "point"; point: Point}
+    | {kind: "overlap"; start: Point; end: Point};
 
 export function assertIsLine(val: any, msg: string = ""): asserts val is Line {
     Guard.throwIf(!(val instanceof Line), `${msg} expected a Line instance.`);
@@ -298,11 +304,18 @@ export default class Line implements GeometryDriver {
         return `{"type":"LineString","coordinates":[[${this._start.x},${this._start.y}],[${this._end.x},${this._end.y}]]}`
     }
 
+    /** Returns a plain object suitable for JSON.stringify(). */
+    toObject(): LineInterface {
+      return {
+        start: this._start.toObject(),
+        end: this._end.toObject(),
+        ...(this.name.length > 0 ? {name: this.name} : {}),
+      };
+    }
+
+    /** Returns JSON text accepted by Line.fromJSON(). */
     toJSON(): string {
-        if (this.name.length > 0) {
-            return `{"start":${this._start.toJSON()}, "end":${this._end.toJSON()}, "name":"${this.name}"}`;
-        }
-        return `{"start":${this._start.toJSON()}, "end":${this._end.toJSON()}}`;
+      return JSON.stringify(this.toObject());
     }
 
     /**
@@ -366,47 +379,32 @@ export default class Line implements GeometryDriver {
 
     /** Shortest perpendicular distance from an other to this infinite line */
     getDistanceTo(other: Readonly<iPoint>): number {
-        assertIsIPoint(other, "Line getDistanceTo other")
-        const dx = this._direction.x;
-        const dy = this._direction.y;
-        const num = Math.abs(dx * (this._start.y - other.y) - dy * (this._start.x - other.x));
-        return num / Math.sqrt(this._lenSq);
+        assertIsIPoint(other, "Line getDistanceTo other");
+        const direction = this.normalizedDirection;
+        const dx = other.x - this._start.x;
+        const dy = other.y - this._start.y;
+        return Math.abs(direction.x * dy - direction.y * dx);
     }
 
-    /** Checks if another line is parallel (directions are collinear) */
+    /** Checks parallelism using the sine of the angle between the directions. */
     isParallelTo(other: Line): boolean {
-        assertIsLine(other, "Line isParallelTo other")
-        const crossSq = Math.pow(this._direction.x * other._direction.y - this._direction.y * other._direction.x, 2);
-        const lenSq = this._lenSq * other._lenSq;
-        // robust Scale-invariant comparison
-        return (crossSq / lenSq) < (EPSILON * EPSILON);
+        assertIsLine(other, "Line isParallelTo other");
+        return Math.abs(this.normalizedDirection.cross(other.normalizedDirection)) < ANGULAR_TOLERANCE;
     }
 
-    /** Checks if another line is perpendicular */
+    /** Checks perpendicularity using the cosine of the angle between the directions. */
     isPerpendicularTo(other: Line): boolean {
-        assertIsLine(other, "Line isPerpendicularTo other")
-        return Math.abs(this._direction.x * other._direction.x + this._direction.y * other._direction.y) < EPSILON;
+        assertIsLine(other, "Line isPerpendicularTo other");
+        return Math.abs(this.normalizedDirection.dot(other.normalizedDirection)) < ANGULAR_TOLERANCE;
     }
 
-    /** getIntersectionWith returns intersection point of two infinite lines, or null if parallel
-     * Solves line-line intersection using Cramer's rule. Returns `null` if parallel
-     * */
+    /** Returns the intersection of two infinite lines, or null for parallel lines. */
     getIntersectionWith(other: Line): Point | null {
-        assertIsLine(other, "Line getIntersectionWith other")
         if (this.isParallelTo(other)) return null;
 
-        const A1 = this._direction.y;
-        const B1 = -this._direction.x;
-        const C1 = A1 * this._start.x + B1 * this._start.y;
-
-        const A2 = other._direction.y;
-        const B2 = -other._direction.x;
-        const C2 = A2 * other._start.x + B2 * other._start.y;
-
-        const det = A1 * B2 - A2 * B1;
-        if (Math.abs(det) < EPSILON) return null; // Parallel fallback
-
-        return new Point((B2 * C1 - B1 * C2) / det, (A1 * C2 - A2 * C1) / det);
+        const offset = other._start.subtract(this._start);
+        const t = offset.cross(other._direction) / this._direction.cross(other._direction);
+        return this.getPointAt(t);
     }
 
     /**
@@ -414,7 +412,7 @@ export default class Line implements GeometryDriver {
      * Returns null if they do not intersect or if they are parallel/collinear.
      */
     getSegmentIntersectionWith(other: Line): Point | null {
-        assertIsLine(other, "Line getSegmentIntersectionWith other");
+        if (this.isParallelTo(other)) return null;
 
         const p = this._start;
         const r = this._direction;
@@ -423,11 +421,6 @@ export default class Line implements GeometryDriver {
 
         const rCrossS = r.cross(s);
         const qMinusP = q.subtract(p);
-
-        if (Math.abs(rCrossS) < EPSILON) {
-            // Lines are parallel or collinear
-            return null;
-        }
 
         const t = qMinusP.cross(s) / rCrossS;
         const u = qMinusP.cross(r) / rCrossS;
@@ -439,7 +432,55 @@ export default class Line implements GeometryDriver {
         return null;
     }
 
-    /** * isPointOnSegment checks if a point lies strictly on this bounded segment.
+    /**
+     * Classifies the intersection of two finite segments, including collinear overlap.
+     * Tolerance is an absolute distance in coordinate units. Overlap endpoints are
+     * ordered from this segment's start towards its end. Contacts and overlaps of
+     * length at most the tolerance are represented by one point.
+     */
+    intersectSegment(other: Line, tolerance = DISTANCE_TOLERANCE): SegmentIntersection {
+        assertIsLine(other, "Line intersectSegment other");
+        assertDistanceTolerance(tolerance);
+
+        const direction = this.normalizedDirection;
+        const otherDirection = other.normalizedDirection;
+        const length = this.length;
+        const otherLength = other.length;
+        const offset = other._start.subtract(this._start);
+        const cross = direction.cross(otherDirection);
+        if (Math.abs(cross) <= ANGULAR_TOLERANCE &&
+            // Require both endpoints to lie close to each supporting line.
+            this.getDistanceTo(other._start) <= tolerance &&
+            this.getDistanceTo(other._end) <= tolerance &&
+            other.getDistanceTo(this._start) <= tolerance &&
+            other.getDistanceTo(this._end) <= tolerance) {
+            // The dominant axis avoids normalizing exact shared endpoints before comparing them.
+            const axis = Math.abs(direction.x) >= Math.abs(direction.y) ? "x" : "y";
+            const otherStart = offset[axis] / this._direction[axis];
+            const otherEnd = (other._end[axis] - this._start[axis]) / this._direction[axis];
+            const start = Math.max(0, Math.min(otherStart, otherEnd));
+            const end = Math.min(1, Math.max(otherStart, otherEnd));
+            const overlapLength = (end - start) * length;
+            if (overlapLength < -tolerance) return {kind: "none"};
+            if (overlapLength <= tolerance) {
+                const contact = Math.max(0, Math.min(1, start + (end - start) / 2));
+                return {kind: "point", point: this.getPointAt(contact)};
+            }
+            return {kind: "overlap", start: this.getPointAt(start), end: this.getPointAt(end)};
+        }
+
+        if (cross === 0) return {kind: "none"};
+        const along = offset.cross(otherDirection) / cross;
+        const otherAlong = offset.cross(direction) / cross;
+        if (along < -tolerance || along > length + tolerance ||
+            otherAlong < -tolerance || otherAlong > otherLength + tolerance) {
+            return {kind: "none"};
+        }
+        const contact = Math.max(0, Math.min(length, along));
+        return {kind: "point", point: this.getPointAt(contact / length)};
+    }
+
+    /** Checks if a point lies on this bounded segment, including its endpoints.
      */
     isPointOnSegment(point: Readonly<iPoint>): boolean {
         assertIsIPoint(point, "Line isPointOnSegment point");
@@ -457,21 +498,14 @@ export default class Line implements GeometryDriver {
     }
 
     /**
-     * containsPoint checks if a given point lies on this infinite line (within EPSILON tolerance).
+     * Checks if a point is within the given perpendicular distance of this infinite line.
      * @param {iPoint} point is the point to test
      * @param {number} tolerance to use for the test (default is EPSILON 1e-9)
      * @returns {boolean} true if the point lies on the infinite line defined by this Line
      */
-    containsPoint(point: Readonly<iPoint>, tolerance: number = EPSILON): boolean {
-        assertIsIPoint(point, "Line containsPoint point");
-
-        // Fast path: if the point is one of the endpoints, it's obviously on the line
-        if (this._start.isSameLocation(point) || this._end.isSameLocation(point)) {
-            return true;
-        }
-
-        // Main test: distance from point to the infinite line must be (almost) zero
-        return this.getDistanceTo(point) < tolerance;
+    containsPoint(point: Readonly<iPoint>, tolerance = DISTANCE_TOLERANCE): boolean {
+        assertDistanceTolerance(tolerance);
+        return this.getDistanceTo(point) <= tolerance;
     }
 
     /** Orthogonally projects another onto this line
@@ -481,6 +515,12 @@ export default class Line implements GeometryDriver {
         assertIsIPoint(other, "Line projectPointToLine other")
         const t = ((other.x - this._start.x) * this._direction.x + (other.y - this._start.y) * this._direction.y) / this._lenSq;
         return new Point(this._start.x + t * this._direction.x, this._start.y + t * this._direction.y);
+    }
+
+    /** Returns the nearest point on the finite segment, including either endpoint. */
+    closestPointOnSegment(point: Readonly<iPoint>): Point {
+        assertIsIPoint(point, "Line closestPointOnSegment point");
+        return closestPointOnSegment(point, this._start, this._end);
     }
 
     /** Reflects another across this line */
@@ -504,28 +544,27 @@ export default class Line implements GeometryDriver {
         return Math.acos(Math.max(-1, Math.min(1, cosAngle)));
     }
 
-    /**
-     * moveToArray will move this Line to the new position in cartesian space given by the arrCoordinates
-     * @param {Array} arrCoordinates is an array with the 2 cartesian coordinates [x, y]
-     * @returns {Line} return this instance of the object (to allow function chaining)
-     */
+    /** Moves the start to the given coordinates and translates the end by the same amount. */
     moveToArray(arrCoordinates: coordinate2dArray): Line {
-        this._start.moveToArray(arrCoordinates);
-        this._end.moveToArray(arrCoordinates);
-        this.updateDirectionAndLength()
-        return this;
+        return this.moveTo(arrCoordinates[0], arrCoordinates[1]);
     }
 
     /**
-     * moveTo will move this Line to the new position in cartesian space given by the newX and newY values
-     * @param {number} newX is the new x coordinates in cartesian space of this Point
-     * @param {number} newY is the new y coordinates in cartesian space of this Point
-     * @returns {Line} return this instance of the object (to allow function chaining)
+     * Moves this segment in place, using its start as the anchor.
+     * @throws RangeError if the new coordinates are non-finite or the segment collapses at floating-point precision.
      */
     moveTo(newX: number, newY: number): Line {
-        this._start.moveTo(newX, newY)
-        this._end.moveTo(newX, newY)
-        this.updateDirectionAndLength()
+        if (!Number.isFinite(newX) || !Number.isFinite(newY)) {
+            throw new RangeError("Expected coordinates to be finite numbers");
+        }
+        const start = new Point(newX, newY, this._start.name);
+        const end = new Point(newX + this._direction.x, newY + this._direction.y, this._end.name);
+        if (start.isSameLocation(end)) {
+            throw new RangeError("Segment endpoints must remain distinct after translation");
+        }
+        this._start = start;
+        this._end = end;
+        this.updateDirectionAndLength();
         return this;
     }
 
@@ -536,10 +575,7 @@ export default class Line implements GeometryDriver {
      * @returns {Point} return this instance of the object (to allow function chaining)
      */
     moveRel(deltaX: number, deltaY: number): Line {
-        this._start.moveRel(deltaX, deltaY);
-        this._end.moveRel(deltaX, deltaY);
-        this.updateDirectionAndLength()
-        return this;
+        return this.moveTo(this._start.x + deltaX, this._start.y + deltaY);
     }
 
     /**
@@ -549,10 +585,7 @@ export default class Line implements GeometryDriver {
      */
     moveRelArray(arrVector: coordinate2dArray): Line {
         if (isNumeric(arrVector[0]) && isNumeric(arrVector[1])) {
-            this._start.moveRelArray(arrVector)
-            this._end.moveRelArray(arrVector)
-            this.updateDirectionAndLength()
-            return this;
+            return this.moveRel(arrVector[0], arrVector[1]);
         } else {
             throw new TypeError(
                 "moveRelArray needs an array of 2 numbers like this [1.0, 2.0]",

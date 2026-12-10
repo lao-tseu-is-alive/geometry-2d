@@ -1,13 +1,31 @@
 export type AngleType = "radians" | "degrees" | "gradians";
 
+const fullTurn: Record<AngleType, number> = {
+  degrees: 360,
+  radians: 2 * Math.PI,
+  gradians: 400,
+};
+
+function normalizeAngle(value: number, type: AngleType): number {
+  if (!Number.isFinite(value)) {
+    throw new RangeError("Angle value must be finite");
+  }
+  const period = fullTurn[type];
+  if (!Number.isFinite(period)) {
+    throw new RangeError("Unsupported angle unit");
+  }
+  const remainder = value % period;
+  return remainder < 0 ? remainder + period : remainder;
+}
+
 export default class Angle {
   private _angle: number;
   private readonly _type: AngleType;
 
+  /** @throws RangeError if the value is non-finite or the unit is unsupported. */
   constructor(value: number, type: AngleType = "degrees") {
-    this._angle = value;
     this._type = type;
-    this.normalize();
+    this._angle = normalizeAngle(value, type);
   }
 
   toRadians(): number {
@@ -28,9 +46,9 @@ export default class Angle {
     return (this.angle * 200) / Math.PI;
   }
 
+  /** @throws RangeError if the value is non-finite. The current angle is preserved. */
   set angle(value: number) {
-    this._angle = value;
-    this.normalize();
+    this._angle = normalizeAngle(value, this.type);
   }
 
   get angle(): number {
@@ -42,16 +60,7 @@ export default class Angle {
   }
 
   normalize(): void {
-    if (this.type === "degrees") {
-      this._angle %= 360;
-      if (this._angle < 0) this._angle += 360;
-    } else if (this.type === "gradians") {
-      this._angle %= 400;
-      if (this._angle < 0) this._angle += 400;
-    } else {
-      this._angle %= 2 * Math.PI;
-      if (this._angle < 0) this._angle += 2 * Math.PI;
-    }
+    this._angle = normalizeAngle(this._angle, this.type);
   }
 
   add(angleValue: number, typeAngle: AngleType = "degrees"): Angle {

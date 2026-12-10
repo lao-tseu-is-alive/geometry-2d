@@ -6,11 +6,12 @@ import Point, {
   type ReadonlyPoint,
 } from "./Point.ts";
 import Converters from "./Converters.ts";
-import { EPSILON, Guard } from "./Geometry.ts";
+import { DISTANCE_TOLERANCE, EPSILON, Guard, type PointLocation } from "./Geometry.ts";
 import Angle from "./Angle.ts";
 import type { GeometryDriver, Extent } from "./Driver.ts";
 import type { RenderDriver, RenderOptions } from "./RenderDriver.ts";
 import Line from "./Line.ts";
+import { locatePointInRing } from "./Polygon.ts";
 
 /**
  * TriangleInterface is an interface for a Triangle object
@@ -368,7 +369,8 @@ export default class Triangle implements GeometryDriver {
 
   /**
    * fromSides builds a triangle where pA is in origin (0,0) and pB at (c,0)
-   * pC is at the intersection of circles of radius a (centered at pA) and radius b (centered at pB)
+   * pC is at the upper intersection of the circle of radius b centered at pA
+   * and the circle of radius a centered at pB.
    * @param {number} a is the side of the triangle opposite of pA
    * @param {number} b is the side of the triangle opposite of pB
    * @param {number} c is the side of the triangle opposite of pC
@@ -400,8 +402,8 @@ export default class Triangle implements GeometryDriver {
    * Creates a triangle given the base length and two angles.
    *
    * @param base - The length of the base of the triangle. Must be positive.
-   * @param angleA - The first angle of the triangle in degrees.
-   * @param angleB - The second angle of the triangle in degrees.
+   * @param angleA - The angle at pA, in any supported Angle unit.
+   * @param angleB - The angle at pB, in any supported Angle unit.
    * @param name - Optional name for the triangle.
    * @returns A new Triangle instance.
    * @throws {RangeError} If the base is not positive or if the angles do not form a valid triangle.
@@ -518,12 +520,19 @@ export default class Triangle implements GeometryDriver {
     }
   }
 
-  /**
-   * toJSON returns a string representing the triangle properties in json format
-   * @returns {string} a string representing the triangle
-   */
+  /** Returns a plain object suitable for JSON.stringify(). */
+  toObject(): TriangleInterface {
+    return {
+      pA: this._pA.toObject(),
+      pB: this._pB.toObject(),
+      pC: this._pC.toObject(),
+      name: this.name,
+    };
+  }
+
+  /** Returns JSON text accepted by Triangle.fromJSON(). */
   toJSON(): string {
-    return `{"pA":${this._pA.toJSON()}, "pB":${this._pB.toJSON()}, "pC":${this._pC.toJSON()}, "name":"${this.name}"}`;
+    return JSON.stringify(this.toObject());
   }
 
   /**
@@ -576,6 +585,28 @@ export default class Triangle implements GeometryDriver {
    */
   area(): number {
     return Math.abs(this.determinant() / 2);
+  }
+
+  /** Returns the area centroid, the arithmetic mean of the three vertices. */
+  centroid(): Point {
+    const a = this._pA;
+    const b = this._pB;
+    const c = this._pC;
+    // Form the mean relative to pA to keep the calculation local.
+    return new Point(
+      a.x + ((b.x - a.x) / 3 + (c.x - a.x) / 3),
+      a.y + ((b.y - a.y) / 3 + (c.y - a.y) / 3),
+    );
+  }
+
+  /** Classifies the point relative to the triangle, using a distance tolerance at its boundary. */
+  locatePoint(point: Readonly<iPoint>, tolerance = DISTANCE_TOLERANCE): PointLocation {
+    return locatePointInRing(point, [this._pA, this._pB, this._pC], tolerance);
+  }
+
+  /** Returns true for points inside the triangle or on its boundary. */
+  containsPoint(point: Readonly<iPoint>, tolerance = DISTANCE_TOLERANCE): boolean {
+    return this.locatePoint(point, tolerance) !== "outside";
   }
 
   /**

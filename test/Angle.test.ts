@@ -1,8 +1,23 @@
 import {describe, test, expect} from "bun:test";
-import { Angle } from "../packages/geom-2d-core";
+import { Angle, type AngleType } from "../packages/geom-2d-core";
 
 const A0 = new Angle(0)
 describe('Angle module', () => {
+    test("rejects non-finite values without changing an existing angle", () => {
+        const angle = Angle.fromGradians(100);
+        for (const value of [NaN, Infinity, -Infinity]) {
+            expect(() => Angle.fromRadians(value)).toThrow(RangeError);
+            expect(() => { angle.angle = value; }).toThrow(RangeError);
+            expect(() => angle.add(value, "gradians")).toThrow(RangeError);
+            expect(() => angle.add(value, "degrees")).toThrow(RangeError);
+            expect(angle.angle).toBe(100);
+        }
+    });
+
+    test("rejects unsupported units passed at runtime", () => {
+        expect(() => new Angle(90, "turns" as AngleType)).toThrow(RangeError);
+    });
+
     describe('Angle constructor', () => {
         test('constructor with default parameters should should have angle = 0', () => {
             expect(A0.toDegrees()).toBe(0);

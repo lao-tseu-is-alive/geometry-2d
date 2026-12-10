@@ -349,11 +349,28 @@ describe("Circle", () => {
         });
 
         test("fromWKT should use the farthest point fallback for non-standard closed CIRCULARSTRING", () => {
-            const newCircle = Circle.fromWKT("CIRCULARSTRING(4 2, 2 4, 1 5, -2 2, 1 -1, 4 2)");
+            const newCircle = Circle.fromWKT("CIRCULARSTRING(4 2, 2.8 4.4, 1 5, -2 2, 1 -1, 4 2)");
 
             expect(newCircle.center.x).toBeCloseTo(1);
             expect(newCircle.center.y).toBeCloseTo(2);
             expect(newCircle.radius).toBeCloseTo(3);
+        });
+
+        test("WKT and EWKT reject closed curves with off-circle vertices", () => {
+            const wkt = "CIRCULARSTRING(4 2, 1 6, -2 2, 1 -1, 4 2)";
+            expect(() => Circle.fromWKT(wkt)).toThrow("points do not lie on a single circle");
+            expect(() => Circle.fromEWKT(`SRID=2056;${wkt}`)).toThrow(RangeError);
+            const fallback = "CIRCULARSTRING(4 2, 2 4, 1 5, -2 2, 1 -1, 4 2)";
+            expect(() => Circle.fromWKT(fallback)).toThrow(RangeError);
+        });
+
+        test("WKT allows export rounding and accepts an explicit radial tolerance", () => {
+            const original = new Circle(new Point(1e9 + 0.1234, -1e9 + 0.9876), 2.3456);
+            expect(Circle.fromWKT(original.toWKT()).radius).toBeCloseTo(original.radius, 6);
+
+            const rounded = new Circle(new Point(0.1234, 0.9876), 2.3456);
+            expect(Circle.fromEWKT(rounded.toEWKT(2056, 2), 0.02).radius).toBeCloseTo(rounded.radius, 2);
+            expect(() => Circle.fromWKT(rounded.toWKT(), -1)).toThrow(RangeError);
         });
 
         test("fromEWKT should throw a TypeError for non-string input", () => {

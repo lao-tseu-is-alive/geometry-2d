@@ -25,6 +25,20 @@ export type ReadonlyPoint = Omit<Point, 'x' | 'y' | 'name' | 'moveTo' | 'moveRel
 
 export type coordinate2dArray = readonly [number, number];
 
+/** Projects onto a closed segment, including segments with coincident endpoints. */
+export function closestPointOnSegment(point: Readonly<iPoint>, start: Readonly<iPoint>, end: Readonly<iPoint>): Point {
+    const dx = end.x - start.x;
+    const dy = end.y - start.y;
+    const length = Math.hypot(dx, dy);
+    if (length === 0) return new Point(start.x, start.y);
+
+    const along = (point.x - start.x) * (dx / length) + (point.y - start.y) * (dy / length);
+    if (along <= 0) return new Point(start.x, start.y);
+    if (along >= length) return new Point(end.x, end.y);
+    const t = along / length;
+    return new Point(start.x + t * dx, start.y + t * dy);
+}
+
 export function assertIsPoint(val: any, msg: string = ""): asserts val is Point {
     Guard.throwIf(!(val instanceof Point), `${msg} expected a Point instance.`);
 }
@@ -271,15 +285,14 @@ export default class Point implements iPoint, GeometryDriver {
         return `{"type":"Point","coordinates":[${this.x},${this.y}]}`;
     }
 
-    /**
-     * toJSON returns a JSON representation of this class instance geometry
-     * @returns {string}
-     */
+    /** Returns a plain object suitable for JSON.stringify(). */
+    toObject(): iPoint {
+        return {x: this.x, y: this.y, ...(this.name.length > 0 ? {name: this.name} : {})};
+    }
+
+    /** Returns JSON text accepted by Point.fromJSON(). */
     toJSON(): string {
-        if (this.name.length > 0) {
-            return `{"x":${this.x},"y":${this.y},"name":"${this.name}"}`;
-        }
-        return `{"x":${this.x},"y":${this.y}}`;
+        return JSON.stringify(this.toObject());
     }
 
     /**
@@ -564,12 +577,8 @@ export default class Point implements iPoint, GeometryDriver {
      */
     public distanceSquaredTo(other: Readonly<iPoint>): number {
         assertIsIPoint(other, "distanceSquaredTo other")
-        const distance = this.subtract(other).magnitudeSquared();
-        if (distance <= EPSILON) {
-            return 0;
-        } else {
-            return Math.abs(distance);
-        }
+        const squaredDistance = this.subtract(other).magnitudeSquared();
+        return squaredDistance <= EPSILON * EPSILON ? 0 : squaredDistance;
     }
 
     /**
@@ -600,18 +609,7 @@ export default class Point implements iPoint, GeometryDriver {
         assertIsPoint(p, "distanceToSegment p")
         assertIsPoint(q, "distanceToSegment q")
 
-        const pq = q.subtract(p);
-        const l2 = pq.magnitudeSquared();
-
-        // If segment is a single point, return distance to that point
-        if (l2 === 0) return this.distanceTo(p);
-
-        // Calculate the projection parameter t and clamp to [0, 1] for the finite segment
-        const t = Math.max(0, Math.min(1, this.subtract(p).dot(pq) / l2));
-
-        // Projection falls on the segment
-        const projection = p.add(pq.multiply(t));
-        return this.distanceTo(projection);
+        return this.distanceTo(closestPointOnSegment(this, p, q));
     }
 
     /**

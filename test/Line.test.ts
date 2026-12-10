@@ -311,6 +311,31 @@ describe("Line module", () => {
             expect(l1.isPerpendicularTo(new Line(new Point(0, 0), new Point(10, 10)))).toBe(false);
         });
 
+        test("direction tests and intersections work with short segments", () => {
+            const horizontal = Line.fromArray([[0, 0], [1e-5, 0]]);
+            const vertical = Line.fromArray([[5e-6, -1e-5], [5e-6, 1e-5]]);
+            const diagonal = Line.fromArray([[0, 0], [1e-5, 1e-5]]);
+            expect(horizontal.isParallelTo(vertical)).toBe(false);
+            expect(horizontal.isPerpendicularTo(vertical)).toBe(true);
+            expect(horizontal.isPerpendicularTo(diagonal)).toBe(false);
+            expect(horizontal.getIntersectionWith(vertical)?.toArray()).toEqual([5e-6, 0]);
+            expect(horizontal.getSegmentIntersectionWith(vertical)?.toArray()).toEqual([5e-6, 0]);
+        });
+
+        test("absolute moves use the start as the anchor and preserve the segment", () => {
+            const line = new Line(new Point(1, 2, "start"), new Point(4, 6, "end"));
+            expect(line.moveTo(7, 8)).toBe(line);
+            expect(line.start.toObject()).toEqual({x: 7, y: 8, name: "start"});
+            expect(line.end.toObject()).toEqual({x: 10, y: 12, name: "end"});
+            expect(line.moveToArray([-5, -6])).toBe(line);
+            expect(line.end.toArray()).toEqual([-2, -2]);
+            expect(line.length).toBe(5);
+            expect(() => line.moveTo(1e20, 1e20)).toThrow(RangeError);
+            expect(() => line.moveTo(0, Infinity)).toThrow(RangeError);
+            expect(line.start.toArray()).toEqual([-5, -6]);
+            expect(line.end.toArray()).toEqual([-2, -2]);
+        });
+
         test("getIntersectionWith finds crossing point of infinite lines", () => {
             const l1 = new Line(new Point(0, 0), new Point(10, 10));
             const l2 = new Line(new Point(0, 10), new Point(10, 0));

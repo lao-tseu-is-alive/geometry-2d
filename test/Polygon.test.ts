@@ -243,6 +243,20 @@ describe("Polygon module", () => {
         test("perimeter should return correct perimeter", () => {
             expect(square.perimeter()).toBe(14); // 4+3+4+3
         });
+        test("preserves area and translates the centroid at large coordinate offsets", () => {
+            const offset = new Point(1e9, -1e9);
+            const translated = square.translate(offset);
+            expect(translated.area()).toBe(square.area());
+            expect(translated.orientation()).toBe(square.orientation());
+            expect(translated.centroid().toArray()).toEqual(square.centroid().add(offset).toArray());
+            const reversed = new Polygon([...translated.points].reverse());
+            expect(reversed.signedArea()).toBe(-translated.signedArea());
+            expect(reversed.centroid().toArray()).toEqual(translated.centroid().toArray());
+        });
+        test("centroid rejects polygons with zero signed area", () => {
+            const collinear = Polygon.fromArray([[0, 0], [1, 0], [2, 0]]);
+            expect(() => collinear.centroid()).toThrow("zero signed area");
+        });
         test("centroid should return correct centroid for a square", () => {
             const centroid = square.centroid();
             expect(centroid.x).toBeCloseTo(2, 5);
