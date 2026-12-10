@@ -34,3 +34,4 @@ report.[0-9]_.[0-9]_.[0-9]_.[0-9]_.json
 .DS_Store
 
 /postgis-3.6-en.pdf
+/example_gemetry_2d_qwen2.8.md
