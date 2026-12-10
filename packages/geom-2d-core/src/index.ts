@@ -49,3 +49,4 @@ export type {
     RenderDriver, RenderOptions, ComposeOptions
 };
 export type {PointLocation} from "./Geometry.ts";
+export {getCombinedExtent} from "./Driver.ts";

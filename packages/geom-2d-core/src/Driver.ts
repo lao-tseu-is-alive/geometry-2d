@@ -15,6 +15,23 @@ export interface BoundingBox {
  */
 export type Extent = [number, number, number, number];
 
+/** Returns a new extent enclosing all inputs, or undefined when the iterable is empty. */
+export function getCombinedExtent(geometries: Iterable<Pick<GeometryDriver, "getExtent">>): Extent | undefined {
+  let combined: Extent | undefined;
+  for (const geometry of geometries) {
+    const [minX, minY, maxX, maxY] = geometry.getExtent();
+    if (combined === undefined) {
+      combined = [minX, minY, maxX, maxY];
+    } else {
+      combined[0] = Math.min(combined[0], minX);
+      combined[1] = Math.min(combined[1], minY);
+      combined[2] = Math.max(combined[2], maxX);
+      combined[3] = Math.max(combined[3], maxY);
+    }
+  }
+  return combined;
+}
+
 /**
  * Contract every geometry class must satisfy.
  * Enforces pure mathematical logic — zero rendering knowledge.

@@ -8,7 +8,7 @@ import Point, {
 import type {GeometryDriver, Extent} from "./Driver.ts";
 import type {RenderDriver, RenderOptions} from "./RenderDriver.ts";
 import Converters from "./Converters.ts";
-import {DISTANCE_TOLERANCE, EPSILON, Guard, assertDistanceTolerance, roundNumber, type PointLocation} from "./Geometry.ts";
+import {ANGULAR_TOLERANCE, DISTANCE_TOLERANCE, EPSILON, Guard, assertDistanceTolerance, roundNumber, type PointLocation} from "./Geometry.ts";
 import type Angle from "./Angle.ts";
 import {assertIsLine, type default as Line} from "./Line.ts";
 
@@ -229,37 +229,25 @@ export default class Circle implements GeometryDriver {
             throw new RangeError("Cannot create a circle from duplicate points");
         }
 
-        // Determinant for circumcenter formula
-        const d = 2 * (
-            a.x * (b.y - c.y) +
-            b.x * (c.y - a.y) +
-            c.x * (a.y - b.y)
-        );
-
-        if (Math.abs(d) < EPSILON) {
+        // Work relative to a and scale before squaring to preserve small offsets.
+        const ab = b.subtract(a);
+        const ac = c.subtract(a);
+        const scale = Math.max(ab.norm(), ac.norm());
+        const bx = ab.x / scale;
+        const by = ab.y / scale;
+        const cx = ac.x / scale;
+        const cy = ac.y / scale;
+        const cross = bx * cy - by * cx;
+        if (Math.abs(cross) <= ANGULAR_TOLERANCE * Math.hypot(bx, by) * Math.hypot(cx, cy)) {
             throw new RangeError("Cannot create a circle from 3 aligned points");
         }
 
-        const ax2ay2 = a.x * a.x + a.y * a.y;
-        const bx2by2 = b.x * b.x + b.y * b.y;
-        const cx2cy2 = c.x * c.x + c.y * c.y;
-
-        const ux = (
-            ax2ay2 * (b.y - c.y) +
-            bx2by2 * (c.y - a.y) +
-            cx2cy2 * (a.y - b.y)
-        ) / d;
-
-        const uy = (
-            ax2ay2 * (c.x - b.x) +
-            bx2by2 * (a.x - c.x) +
-            cx2cy2 * (b.x - a.x)
-        ) / d;
-
-        const center = new Point(ux, uy);
-        const dx = a.x - ux;
-        const dy = a.y - uy;
-        const radius = Math.sqrt(dx * dx + dy * dy);
+        const bSquared = bx * bx + by * by;
+        const cSquared = cx * cx + cy * cy;
+        const x = (bSquared * cy - cSquared * by) / (2 * cross);
+        const y = (bx * cSquared - cx * bSquared) / (2 * cross);
+        const center = new Point(a.x + x * scale, a.y + y * scale);
+        const radius = Math.hypot(x, y) * scale;
 
         return new Circle(center, radius, name);
     }

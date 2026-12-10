@@ -11,6 +11,7 @@ import Angle from "./Angle.ts";
 import type { GeometryDriver, Extent } from "./Driver.ts";
 import type { RenderDriver, RenderOptions } from "./RenderDriver.ts";
 import Line from "./Line.ts";
+import Circle from "./Circle.ts";
 import { locatePointInRing } from "./Polygon.ts";
 
 /**
@@ -597,6 +598,33 @@ export default class Triangle implements GeometryDriver {
       a.x + ((b.x - a.x) / 3 + (c.x - a.x) / 3),
       a.y + ((b.y - a.y) / 3 + (c.y - a.y) / 3),
     );
+  }
+
+  /** Returns the circle inside the triangle tangent to all three sides. */
+  incircle(): Circle {
+    const a = this.a;
+    const b = this.b;
+    const c = this.c;
+    const scale = Math.max(a, b, c);
+    const perimeter = a / scale + b / scale + c / scale;
+    const ab = this._pB.subtract(this._pA);
+    const ac = this._pC.subtract(this._pA);
+
+    // The incenter is the mean of the vertices weighted by opposite side lengths.
+    const weightB = (b / scale) / perimeter;
+    const weightC = (c / scale) / perimeter;
+    const center = new Point(
+      this._pA.x + (weightB * ab.x + weightC * ac.x),
+      this._pA.y + (weightB * ab.y + weightC * ac.y),
+    );
+    // The inradius is twice the area divided by the perimeter.
+    const cross = (ab.x / scale) * (ac.y / scale) - (ab.y / scale) * (ac.x / scale);
+    return new Circle(center, Math.abs(cross / perimeter) * scale);
+  }
+
+  /** Returns the unique circle through all three vertices. */
+  circumcircle(): Circle {
+    return Circle.from3Points(this._pA, this._pB, this._pC);
   }
 
   /** Classifies the point relative to the triangle, using a distance tolerance at its boundary. */

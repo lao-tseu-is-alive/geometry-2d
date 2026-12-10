@@ -1,5 +1,5 @@
-import { Feature, DrawingBoard, SVGRenderDriver } from "../dist/geom-2d-drawing/geom-2d-drawing.esm.js";
-import { Point, Line, Circle,Triangle,  } from "../dist/geom-2d-core/geom-2d-core.esm.js";
+import { Feature, DrawingBoard, SVGRenderDriver } from "../packages/geom-2d-drawing/src/index.ts";
+import { Point, Line, Circle, Triangle } from "../packages/geom-2d-core/src/index.ts";
 
 /**
  * RenderDriver Pattern demo — DrawingBoard + Feature + SVGRenderDriver

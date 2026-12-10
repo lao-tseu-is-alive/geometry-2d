@@ -1,4 +1,4 @@
-import type { GeometryDriver, Extent } from "@lao-tseu-is-alive/geom-2d-core";
+import { getCombinedExtent, type GeometryDriver, type Extent } from "@lao-tseu-is-alive/geom-2d-core";
 import type { RenderDriver, ComposeOptions } from "@lao-tseu-is-alive/geom-2d-core";
 import type Feature from "./Feature.ts";
 
@@ -78,20 +78,7 @@ export default class DrawingBoard<TOutput = string> {
    */
   getGlobalExtent(): Extent {
     const visible = this._features.filter(f => f.isVisible);
-    if (visible.length === 0) {
-      return [0, 0, 0, 0];
-    }
-
-    let [minX, minY, maxX, maxY] = visible[0]!.getExtent();
-    for (let i = 1; i < visible.length; i++) {
-      const [eMinX, eMinY, eMaxX, eMaxY] = visible[i]!.getExtent();
-      minX = Math.min(minX, eMinX);
-      minY = Math.min(minY, eMinY);
-      maxX = Math.max(maxX, eMaxX);
-      maxY = Math.max(maxY, eMaxY);
-    }
-
-    return [minX, minY, maxX, maxY];
+    return getCombinedExtent(visible) ?? [0, 0, 0, 0];
   }
 
   /**

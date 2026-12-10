@@ -50,5 +50,11 @@ falls on the segment, and the nearest endpoint otherwise.
 Pass a different absolute distance as the second argument if needed.
 `triangle.containsPoint(point)` includes the boundary, and
 `triangle.centroid()` returns the mean position of its three vertices.
+`triangle.incircle()` returns the circle tangent to its three sides, and
+`triangle.circumcircle()` returns the circle through its three vertices.
+
+`getCombinedExtent(geometries)` accepts an iterable of objects with a
+`getExtent()` method and returns a new `[minX, minY, maxX, maxY]` tuple.
+An empty iterable returns `undefined`.
 
 [Source, documentation, and examples](https://github.com/lao-tseu-is-alive/geometry-2d#readme)

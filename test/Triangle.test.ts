@@ -58,6 +58,41 @@ describe("Triangle module", () => {
   });
 
   describe("Spatial queries", () => {
+    test("incircle is tangent to all three sides in either winding", () => {
+      const a = new Point(0, 0);
+      const b = new Point(3, 0);
+      const c = new Point(0, 4);
+      for (const triangle of [new Triangle(a, b, c), new Triangle(a, c, b)]) {
+        const circle = triangle.incircle();
+        expect(circle.center.x).toBeCloseTo(1);
+        expect(circle.center.y).toBeCloseTo(1);
+        expect(circle.radius).toBeCloseTo(1);
+        expect(triangle.locatePoint(circle.center)).toBe("inside");
+        for (const point of [new Point(1, 0), new Point(0, 1), new Point(1.8, 1.6)]) {
+          expect(triangle.locatePoint(point)).toBe("boundary");
+          expect(circle.locatePoint(point)).toBe("boundary");
+        }
+      }
+    });
+
+    test("circumcircle passes through the vertices at small scales and large offsets", () => {
+      const origins = [new Point(0, 0), new Point(1e9, -1e9)];
+      for (const origin of origins) {
+        for (const scale of [1e-5, 1]) {
+          const a = origin;
+          const b = origin.add(new Point(4 * scale, 0));
+          const c = origin.add(new Point(0, 4 * scale));
+          const circle = new Triangle(a, b, c).circumcircle();
+          expect(circle.center.x - origin.x).toBeCloseTo(2 * scale, 6);
+          expect(circle.center.y - origin.y).toBeCloseTo(2 * scale, 6);
+          expect(circle.radius / scale).toBeCloseTo(Math.sqrt(8), 2);
+          for (const vertex of [a, b, c]) {
+            expect(circle.locatePoint(vertex, 2e-7)).toBe("boundary");
+          }
+        }
+      }
+    });
+
     test("centroid is translation invariant relative to the vertices", () => {
       const offset = new Point(1e9, -1e9);
       const translated = new Triangle(
